@@ -242,7 +242,7 @@ export default function Login() {
       <h1 style={{ marginBottom: 8 }}>TruckReport</h1>
 
       <p style={{ color: "var(--text-secondary)", marginBottom: 28 }}>
-        Рейси, витрати й Шенген в одному місці для водіїв та шефів.
+        Рейси, витрати й Шенген в одному місці для водіїв та керівників.
       </p>
 
       <button

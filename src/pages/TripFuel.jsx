@@ -27,6 +27,8 @@ export default function TripFuel() {
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("EUR");
   const [comment, setComment] = useState("");
+  const [adblueLiters, setAdblueLiters] = useState("");
+  const [adblueAmount, setAdblueAmount] = useState("");
 
   const [fuelEntries, setFuelEntries] = useState(
     trip?.fuelEntries || []
@@ -127,29 +129,64 @@ export default function TripFuel() {
 
     const now = new Date().toLocaleString();
 
+    const total = Number(amount) || 0;
+    const adLiters = Number(adblueLiters) || 0;
+    const adAmount = Number(adblueAmount) || 0;
+
+    if (adAmount > total) {
+      alert("Сума AdBlue більша за суму чека");
+      return;
+    }
+
+    // Дизель = сума чека мінус AdBlue
+    const dieselAmount = total - adAmount;
+
+    const fuelExpenseId = Date.now() + 1;
+    const adblueExpenseId = Date.now() + 2;
+
+    // AdBlue не входить у liters, тому не впливає на розхід машини
     const newFuel = {
       id: Date.now(),
       station,
       country,
       liters: Number(liters),
-      amount: Number(amount),
+      amount: dieselAmount,
       currency,
       comment,
+      adblueLiters: adLiters,
+      adblueAmount: adAmount,
+      expenseId: fuelExpenseId,
+      adblueExpenseId: adAmount > 0 ? adblueExpenseId : null,
       date: now,
     };
 
-    const newExpense = {
-      id: Date.now() + 1,
+    const fuelExpense = {
+      id: fuelExpenseId,
       category: "⛽ Заправка",
-      amount: Number(amount),
+      amount: dieselAmount,
       currency,
       comment: station || comment || "",
       date: now,
     };
 
+    const adblueExpense =
+      adAmount > 0
+        ? {
+            id: adblueExpenseId,
+            category: "🧪 AdBlue",
+            amount: adAmount,
+            currency,
+            comment: `${adLiters ? adLiters + " л" : ""}${
+              station ? (adLiters ? " • " : "") + station : ""
+            }`,
+            date: now,
+          }
+        : null;
+
     const updatedFuel = [newFuel, ...fuelEntries];
     const updatedExpenses = [
-      newExpense,
+      ...(adblueExpense ? [adblueExpense] : []),
+      fuelExpense,
       ...(trip.expenses || []),
     ];
 
@@ -166,14 +203,25 @@ export default function TripFuel() {
     setAmount("");
     setCurrency("EUR");
     setComment("");
+    setAdblueLiters("");
+    setAdblueAmount("");
   };
 
   const deleteFuel = (id) => {
     if (!window.confirm("Видалити заправку?")) return;
 
+    const entry = fuelEntries.find((f) => f.id === id);
+    const removeIds = [entry?.expenseId, entry?.adblueExpenseId].filter(
+      Boolean
+    );
+
     const updatedFuel = fuelEntries.filter((f) => f.id !== id);
+    const updatedExpenses = (trip.expenses || []).filter(
+      (e) => !removeIds.includes(e.id)
+    );
+
     setFuelEntries(updatedFuel);
-    persistTrip({ fuelEntries: updatedFuel });
+    persistTrip({ fuelEntries: updatedFuel, expenses: updatedExpenses });
   };
 
   const deleteReef = (id) => {
@@ -327,16 +375,35 @@ export default function TripFuel() {
           />
           <Input
             type="number"
-            placeholder="Літри"
+            placeholder="Літри дизеля"
             value={liters}
             onChange={(e) => setLiters(e.target.value)}
           />
           <Input
             type="number"
-            placeholder="Сума"
+            placeholder="Сума всього чека"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
+          <Input
+            type="number"
+            placeholder="AdBlue, літри (якщо є в чеку)"
+            value={adblueLiters}
+            onChange={(e) => setAdblueLiters(e.target.value)}
+          />
+          <Input
+            type="number"
+            placeholder="AdBlue, сума"
+            value={adblueAmount}
+            onChange={(e) => setAdblueAmount(e.target.value)}
+          />
+          {Number(adblueAmount) > 0 && Number(amount) > 0 && (
+            <p style={{ color: "#94a3b8", margin: "0 0 10px" }}>
+              Дизель: {(Number(amount) - Number(adblueAmount)).toFixed(2)}{" "}
+              {currency} • AdBlue: {Number(adblueAmount).toFixed(2)}{" "}
+              {currency}
+            </p>
+          )}
           <Select
             value={currency}
             onChange={(e) => setCurrency(e.target.value)}
