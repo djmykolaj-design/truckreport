@@ -1,20 +1,9 @@
+import { useEffect, useRef, useState } from "react";
 import "./DocumentViewer.css";
 import {
     TransformWrapper,
     TransformComponent,
 } from "react-zoom-pan-pinch";
-import {
-    ChevronLeft,
-    ChevronRight,
-    Minus,
-    Plus,
-    Maximize2,
-    Download,
-    X,
-} from "lucide-react";
-import { useDocumentUrl } from "../../../services/documents";
-
-const ICON = 18;
 
 export default function DocumentViewer({
     previewDoc,
@@ -22,12 +11,34 @@ export default function DocumentViewer({
     previewIndex,
     setPreviewIndex,
 }) {
-    // Хук має викликатись до раннього return
-    const signedUrl = useDocumentUrl(previewDoc);
+    const [scale, setScale] = useState(1);
+        const centerRef = useRef(null);
+
+    useEffect(() => {
+        const root = centerRef.current;
+        if (!root) return undefined;
+
+        const read = () => {
+            const el = root.querySelector(".react-transform-component");
+            const match = /scale\(([-\d.e]+)/.exec(el?.style.transform || "");
+            setScale(match ? Number(match[1]) : 1);
+        };
+
+        read();
+
+        const observer = new MutationObserver(read);
+        observer.observe(root, {
+            attributes: true,
+            attributeFilter: ["style"],
+            subtree: true,
+        });
+
+        return () => observer.disconnect();
+    }, [previewDoc, previewIndex]);
 
     if (!previewDoc) return null;
 
-    const fileData = previewDoc.fileData || signedUrl || "";
+    const fileData = previewDoc.fileData || "";
     const hasFile = Boolean(fileData);
 
     const isImage =
@@ -44,17 +55,19 @@ export default function DocumentViewer({
             onClick={() => setPreviewIndex(null)}
         >
             <TransformWrapper
+                key={previewDoc.id ?? previewIndex}
                 initialScale={1}
                 minScale={0.5}
                 maxScale={8}
                 centerOnInit
                 centerZoomedOut
-                limitToBounds={true}
+                limitToBounds={false}
                 wheel={{ step: 0.15 }}
                 doubleClick={{ disabled: false }}
                 pinch={{ step: 5 }}
+                onTransformed={(_ref, state) => setScale(state.scale)}
             >
-                {({ zoomIn, zoomOut, resetTransform, state }) => (
+                {({ zoomIn, zoomOut, resetTransform }) => (
                     <>
                         <div
                             className="viewer-toolbar"
@@ -63,7 +76,6 @@ export default function DocumentViewer({
                             <div className="viewer-left">
                                 <button
                                     className="viewer-btn"
-                                    aria-label="Попередній документ"
                                     onClick={() =>
                                         setPreviewIndex(
                                             previewIndex === 0
@@ -72,12 +84,11 @@ export default function DocumentViewer({
                                         )
                                     }
                                 >
-                                    <ChevronLeft size={ICON} />
+                                    ◀
                                 </button>
 
                                 <button
                                     className="viewer-btn"
-                                    aria-label="Наступний документ"
                                     onClick={() =>
                                         setPreviewIndex(
                                             previewIndex === documents.length - 1
@@ -86,7 +97,7 @@ export default function DocumentViewer({
                                         )
                                     }
                                 >
-                                    <ChevronRight size={ICON} />
+                                    ▶
                                 </button>
 
                                 <div className="viewer-title">
@@ -95,53 +106,37 @@ export default function DocumentViewer({
                             </div>
 
                             <div className="viewer-right">
-                                <button
-                                    className="viewer-btn"
-                                    aria-label="Зменшити"
-                                    onClick={() => zoomOut()}
-                                >
-                                    <Minus size={ICON} />
+                                <button className="viewer-btn" onClick={() => zoomOut()}>
+                                    ➖
                                 </button>
 
                                 <div className="viewer-zoom">
-                                    {Math.round((state?.scale || 1) * 100)}%
+                                    {Math.round(scale * 100)}%
                                 </div>
 
-                                <button
-                                    className="viewer-btn"
-                                    aria-label="Збільшити"
-                                    onClick={() => zoomIn()}
-                                >
-                                    <Plus size={ICON} />
+                                <button className="viewer-btn" onClick={() => zoomIn()}>
+                                    ➕
                                 </button>
 
-                                <button
-                                    className="viewer-btn"
-                                    aria-label="Скинути масштаб"
-                                    onClick={() => resetTransform()}
-                                >
-                                    <Maximize2 size={ICON} />
+                                <button className="viewer-btn" onClick={() => resetTransform()}>
+                                    ⛶
                                 </button>
 
                                 {hasFile && (
                                     <a
                                         href={fileData}
                                         download={previewDoc.fileName}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
                                         className="viewer-download"
-                                        aria-label="Завантажити"
                                     >
-                                        <Download size={ICON} />
+                                        ⬇
                                     </a>
                                 )}
 
                                 <button
                                     className="viewer-close"
-                                    aria-label="Закрити"
                                     onClick={() => setPreviewIndex(null)}
                                 >
-                                    <X size={ICON} />
+                                    ✕
                                 </button>
                             </div>
                         </div>
@@ -150,7 +145,7 @@ export default function DocumentViewer({
                             className="viewer-content"
                             onClick={(e) => e.stopPropagation()}
                         >
-                            <div className="viewer-center">
+                            <div className="viewer-center" ref={centerRef}>
                                 <TransformComponent
                                     wrapperStyle={{ width: "100%", height: "100%" }}
                                     contentStyle={{

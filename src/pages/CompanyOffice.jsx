@@ -211,10 +211,107 @@ function FirmTab({ company, drivers, vehicles, canInvite, canLeave }) {
 }
 
 /* ───────────── Документи ───────────── */
+function FileViewer({ url, onClose }) {
+  const [zoom, setZoom] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+
+    window.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1000,
+        background: "rgba(0,0,0,0.9)",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      <div
+        onClick={(event) => event.stopPropagation()}
+        style={{
+          display: "flex",
+          gap: 8,
+          padding: 12,
+          justifyContent: "flex-end",
+          flexWrap: "wrap",
+        }}
+      >
+        <button type="button" onClick={() => setZoom((z) => !z)} style={btn}>
+          {zoom ? "Зменшити" : "Збільшити"}
+        </button>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ ...btn, textDecoration: "none" }}
+        >
+          Відкрити окремо
+        </a>
+        <button type="button" onClick={onClose} style={btnOk}>
+          Закрити
+        </button>
+      </div>
+
+      <div
+        onClick={(event) => event.stopPropagation()}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: "auto",
+          WebkitOverflowScrolling: "touch",
+          display: "flex",
+          alignItems: zoom ? "flex-start" : "center",
+          justifyContent: zoom ? "flex-start" : "center",
+          padding: 8,
+        }}
+      >
+        <img
+          src={url}
+          alt="Документ"
+          onClick={() => setZoom((z) => !z)}
+          style={
+            zoom
+                ? {
+                  width: "220%",
+                  maxWidth: "none",
+                  height: "auto",
+                  flexShrink: 0,
+                  cursor: "zoom-out",
+                }
+              : {
+                  maxWidth: "100%",
+                  maxHeight: "100%",
+                  objectFit: "contain",
+                  cursor: "zoom-in",
+                }
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
 function DocFile({ doc, canManage, companyId, onChanged }) {
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const url = useCompanyFileUrl(doc.file_path);
+  const [viewing, setViewing] = useState(false);
+  const isPdf = String(doc.file_path || "").toLowerCase().endsWith(".pdf");
 
   const folder = doc.vehicle_id ? "vehicles" : doc.driver_id ? "drivers" : "firm";
 
@@ -270,15 +367,29 @@ function DocFile({ doc, canManage, companyId, onChanged }) {
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      {doc.file_path && (
-        <a
-          href={url || undefined}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ ...btn, textDecoration: "none", opacity: url ? 1 : 0.5 }}
-        >
-          Файл
-        </a>
+      {doc.file_path &&
+        (isPdf ? (
+          <a
+            href={url || undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ ...btn, textDecoration: "none", opacity: url ? 1 : 0.5 }}
+          >
+            Файл
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled={!url}
+            onClick={() => setViewing(true)}
+            style={{ ...btn, opacity: url ? 1 : 0.5 }}
+          >
+            Файл
+          </button>
+        ))}
+
+      {viewing && url && (
+        <FileViewer url={url} onClose={() => setViewing(false)} />
       )}
 
       {canManage && (
