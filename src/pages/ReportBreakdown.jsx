@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { useNavigate } from "react-router-dom";
 import { getMyProfile, roleCan } from "../services/profile";
+import {
+  uploadCompanyFile,
+  removeCompanyFile,
+  useCompanyFileUrl,
+} from "../services/companyFiles";
+import ImageLightbox from "../components/ImageLightbox";
+
+const MAX_PHOTOS = 3;
 
 const fieldStyle = {
   padding: "12px",
@@ -12,6 +20,86 @@ const fieldStyle = {
   fontSize: 15,
 };
 
+function IssuePhoto({ path, onOpen }) {
+  const url = useCompanyFileUrl(path);
+
+  return (
+    <button
+      type="button"
+      disabled={!url}
+      onClick={() => onOpen(url)}
+      style={{
+        width: 72,
+        height: 72,
+        padding: 0,
+        border: "1px solid #374151",
+        borderRadius: 8,
+        overflow: "hidden",
+        background: "#1f2937",
+        cursor: url ? "pointer" : "default",
+      }}
+    >
+      {url && (
+        <img
+          src={url}
+          alt="Фото поломки"
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      )}
+    </button>
+  );
+}
+
+function PickedPhoto({ file, onRemove }) {
+  const [src, setSrc] = useState("");
+
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setSrc(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+
+  return (
+    <div style={{ position: "relative", width: 72, height: 72 }}>
+      {src && (
+        <img
+          src={src}
+          alt="Вибране фото"
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            borderRadius: 8,
+            border: "1px solid #374151",
+          }}
+        />
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="Прибрати фото"
+        style={{
+          position: "absolute",
+          top: -6,
+          right: -6,
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          border: "none",
+          background: "#dc2626",
+          color: "white",
+          fontSize: 13,
+          cursor: "pointer",
+          lineHeight: "22px",
+          padding: 0,
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
 export default function ReportBreakdown() {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(undefined);
@@ -20,6 +108,9 @@ export default function ReportBreakdown() {
   const [selectedId, setSelectedId] = useState("");
   const [odometer, setOdometer] = useState("");
   const [comment, setComment] = useState("");
+  const [files, setFiles] = useState([]);
+  const [fileKey, setFileKey] = useState(0);
+  const [viewerUrl, setViewerUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -32,7 +123,9 @@ export default function ReportBreakdown() {
   async function loadIssues() {
     const { data, error } = await supabase
       .from("fleet_issues")
-      .select("id, vehicle_id, description, odometer, status, created_at")
+      .select(
+        "id, vehicle_id, description, odometer, status, created_at, photo_paths"
+      )
       .neq("status", "closed")
       .order("created_at", { ascending: false });
 
@@ -76,6 +169,22 @@ export default function ReportBreakdown() {
     setOdometer(vehicle?.odometer ? String(vehicle.odometer) : "");
   }
 
+  function onPickFiles(event) {
+    const picked = Array.from(event.target.files || []);
+    setFileKey((k) => k + 1);
+
+    if (picked.length === 0) return;
+
+    setFiles((prev) => {
+      const next = [...prev, ...picked].slice(0, MAX_PHOTOS);
+      if (prev.length + picked.length > MAX_PHOTOS) {
+        setMessage(`Можна додати не більше ${MAX_PHOTOS} фото.`);
+        setSuccess(false);
+      }
+      return next;
+    });
+  }
+
   async function submit(e) {
     e.preventDefault();
     setSuccess(false);
@@ -91,8 +200,33 @@ export default function ReportBreakdown() {
       return;
     }
 
+    if (files.length > 0 && !profile?.company_id) {
+      setMessage("Фото можна додавати лише у складі фірми.");
+      return;
+    }
+
     setSaving(true);
     setMessage("");
+
+    // Спершу завантажуємо фото: якщо щось піде не так, поломка не створиться
+    const photoPaths = [];
+
+    try {
+      for (const file of files) {
+        const path = await uploadCompanyFile(
+          profile.company_id,
+          "breakdowns",
+          file
+        );
+        photoPaths.push(path);
+      }
+    } catch (uploadError) {
+      console.error(uploadError);
+      await Promise.all(photoPaths.map((p) => removeCompanyFile(p)));
+      setSaving(false);
+      setMessage(uploadError.message || "Не вдалося завантажити фото.");
+      return;
+    }
 
     // Кожна поломка — окремий запис: хто, коли, на якому пробігу.
     // company_id і автора база підставляє сама.
@@ -100,12 +234,14 @@ export default function ReportBreakdown() {
       vehicle_id: selectedId,
       description: comment.trim(),
       odometer: odo,
+      photo_paths: photoPaths,
     });
 
     setSaving(false);
 
     if (error) {
       console.error(error);
+      await Promise.all(photoPaths.map((p) => removeCompanyFile(p)));
       setMessage("Не вдалося зберегти. Спробуй ще раз.");
       return;
     }
@@ -113,6 +249,7 @@ export default function ReportBreakdown() {
     setSuccess(true);
     setMessage("Поломку зафіксовано. Механік і керівник побачать її в автопарку.");
     setComment("");
+    setFiles([]);
 
     if (canView) {
       // Логіст лишається на сторінці й одразу бачить нову поломку в списку
@@ -140,7 +277,7 @@ export default function ReportBreakdown() {
   }
 
   return (
-       <main
+    <main
       style={{
         color: "#f9fafb",
         maxWidth: canView ? 700 : 500,
@@ -197,6 +334,43 @@ export default function ReportBreakdown() {
               />
             </label>
 
+            <div style={{ display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                {files.map((file, index) => (
+                  <PickedPhoto
+                    key={`${file.name}-${file.lastModified}-${index}`}
+                    file={file}
+                    onRemove={() =>
+                      setFiles((prev) => prev.filter((_, i) => i !== index))
+                    }
+                  />
+                ))}
+              </div>
+
+              {files.length < MAX_PHOTOS && (
+                <label
+                  style={{
+                    ...fieldStyle,
+                    textAlign: "center",
+                    cursor: "pointer",
+                    color: "#e5e7eb",
+                  }}
+                >
+                  {files.length === 0
+                    ? "Додати фото (до 3)"
+                    : `Додати ще фото (${files.length}/${MAX_PHOTOS})`}
+                  <input
+                    key={fileKey}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={onPickFiles}
+                    style={{ display: "none" }}
+                  />
+                </label>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={saving}
@@ -209,6 +383,7 @@ export default function ReportBreakdown() {
                 fontWeight: 700,
                 fontSize: 16,
                 cursor: "pointer",
+                opacity: saving ? 0.7 : 1,
               }}
             >
               {saving ? "Збереження..." : "Надіслати поломку"}
@@ -258,6 +433,27 @@ export default function ReportBreakdown() {
                   <div style={{ marginTop: 6, color: "#e5e7eb" }}>
                     {issue.description || "Без опису"}
                   </div>
+
+                  {Array.isArray(issue.photo_paths) &&
+                    issue.photo_paths.length > 0 && (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: 8,
+                          marginTop: 10,
+                        }}
+                      >
+                        {issue.photo_paths.map((path) => (
+                          <IssuePhoto
+                            key={path}
+                            path={path}
+                            onOpen={setViewerUrl}
+                          />
+                        ))}
+                      </div>
+                    )}
+
                   <div
                     style={{
                       marginTop: 8,
@@ -296,6 +492,10 @@ export default function ReportBreakdown() {
             </div>
           )}
         </section>
+      )}
+
+      {viewerUrl && (
+        <ImageLightbox url={viewerUrl} onClose={() => setViewerUrl("")} />
       )}
     </main>
   );

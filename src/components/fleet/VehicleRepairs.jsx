@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../../lib/supabase";
+import { useCompanyFileUrl } from "../../services/companyFiles";
+import ImageLightbox from "../ImageLightbox";
 
 const ISSUE_LABELS = {
     new: "Нова",
@@ -119,6 +121,37 @@ function Modal({ title, onClose, children }) {
                 {children}
             </div>
         </div>
+    );
+}
+
+// Мініатюра фото поломки (посилання на файл береться з приватного сховища)
+function IssuePhoto({ path, onOpen }) {
+    const url = useCompanyFileUrl(path);
+
+    return (
+        <button
+            type="button"
+            disabled={!url}
+            onClick={() => onOpen(url)}
+            style={{
+                width: 72,
+                height: 72,
+                padding: 0,
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                overflow: "hidden",
+                background: "var(--surface-light)",
+                cursor: url ? "pointer" : "default",
+            }}
+        >
+            {url && (
+                <img
+                    src={url}
+                    alt="Фото поломки"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+            )}
+        </button>
     );
 }
 
@@ -293,7 +326,7 @@ export default function VehicleRepairs({
     repairs,
     onChanged,
     showCosts = false, // суми ремонтів в історії
-       canEdit = false, // кнопки: ремонт, завершення, закриття поломок
+    canEdit = false, // кнопки: ремонт, завершення, закриття поломок
     canRepair = false, // лише «Поставити на ремонт» біля поломки (для логіста)
 }) {
     const [dialog, setDialog] = useState(null);
@@ -302,6 +335,7 @@ export default function VehicleRepairs({
     const [historyOpen, setHistoryOpen] = useState(false);
     const [history, setHistory] = useState(null);
     const [historyLoading, setHistoryLoading] = useState(false);
+    const [photoUrl, setPhotoUrl] = useState("");
 
     async function loadHistory() {
         setHistoryLoading(true);
@@ -581,6 +615,14 @@ export default function VehicleRepairs({
                     <div style={sectionTitle}>
                         Поломки від водіїв ({issues.length})
                     </div>
+
+                    {photoUrl && (
+                        <ImageLightbox
+                            url={photoUrl}
+                            onClose={() => setPhotoUrl("")}
+                        />
+                    )}
+
                     {issues.map((issue) => (
                         <div
                             key={issue.id}
@@ -596,7 +638,27 @@ export default function VehicleRepairs({
                                 {ISSUE_LABELS[issue.status] || issue.status}
                             </div>
 
-                                                     {(canEdit || canRepair) && issue.status !== "in_repair" && (
+                            {Array.isArray(issue.photo_paths) &&
+                                issue.photo_paths.length > 0 && (
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            flexWrap: "wrap",
+                                            gap: 8,
+                                            marginTop: 8,
+                                        }}
+                                    >
+                                        {issue.photo_paths.map((path) => (
+                                            <IssuePhoto
+                                                key={path}
+                                                path={path}
+                                                onOpen={setPhotoUrl}
+                                            />
+                                        ))}
+                                    </div>
+                                )}
+
+                            {(canEdit || canRepair) && issue.status !== "in_repair" && (
                                 <div
                                     style={{
                                         display: "flex",
