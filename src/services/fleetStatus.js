@@ -2,14 +2,24 @@ import { supabase } from "../lib/supabase";
 
 const LOCKED_STATUSES = ["maintenance", "repair", "blocked"];
 
+// Кирилична й латинська літери однакового вигляду вважаються однаковими
+const PLATE_LOOKALIKES = {
+  А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H",
+  О: "O", Р: "P", С: "C", Т: "T", Х: "X", І: "I",
+};
+
 /**
- * Номерний знак без пробілів і в верхньому регістрі.
+ * Номерний знак без пробілів, у верхньому регістрі, з однаковими літерами
+ * (кирилиця й латиниця однакового вигляду зводяться до латиниці).
  */
 function normalizePlate(value) {
   return String(value || "")
     .trim()
     .replace(/\s+/g, "")
-    .toUpperCase();
+    .toUpperCase()
+    .split("")
+    .map((ch) => PLATE_LOOKALIKES[ch] || ch)
+    .join("");
 }
 
 /**

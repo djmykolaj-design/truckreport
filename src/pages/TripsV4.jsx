@@ -151,6 +151,10 @@ function SharedTrips({ trips, onOpen }) {
   );
 }
 
+// Номер завжди пишемо великими літерами
+const upper = (setter) => (value) =>
+  setter(typeof value === "string" ? value.toUpperCase() : value);
+
 export default function TripsV4() {
   const [showForm, setShowForm] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
@@ -301,8 +305,8 @@ export default function TripsV4() {
       driver,
       codriver,
       codriverUserId,
-      truck,
-      trailer,
+      truck: String(truck || "").trim().toUpperCase(),
+      trailer: String(trailer || "").trim().toUpperCase(),
       fromCity,
       toCity,
       startDate,
@@ -476,8 +480,8 @@ export default function TripsV4() {
               tripNumber, setTripNumber,
               driver, setDriver,
               codriver, setCodriver,
-              truck, setTruck,
-              trailer, setTrailer,
+              truck, setTruck: upper(setTruck),
+              trailer, setTrailer: upper(setTrailer),
               fromCity, setFromCity,
               toCity, setToCity,
               startDate, setStartDate,

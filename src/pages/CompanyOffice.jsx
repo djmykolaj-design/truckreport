@@ -117,8 +117,20 @@ function tripKm(trip) {
   return end - start;
 }
 
+// Кирилична й латинська літери однакового вигляду вважаються однаковими:
+// «BO0599ЕТ» і «BO0599ET» це одна машина
+const PLATE_LOOKALIKES = {
+  А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H",
+  О: "O", Р: "P", С: "C", Т: "T", Х: "X", І: "I",
+};
+
 function normPlate(value) {
-  return String(value || "").replace(/\s+/g, "").toUpperCase();
+  return String(value || "")
+    .replace(/\s+/g, "")
+    .toUpperCase()
+    .split("")
+    .map((ch) => PLATE_LOOKALIKES[ch] || ch)
+    .join("");
 }
 
 const VEHICLE_TYPE = {

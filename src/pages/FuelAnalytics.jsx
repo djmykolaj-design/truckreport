@@ -39,8 +39,18 @@ const selectStyle = {
   fontSize: 15,
 };
 
+const PLATE_LOOKALIKES = {
+  А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H",
+  О: "O", Р: "P", С: "C", Т: "T", Х: "X", І: "I",
+};
+
 function plateNorm(value) {
-  return String(value || "").replace(/\s+/g, "").toUpperCase();
+  return String(value || "")
+    .replace(/\s+/g, "")
+    .toUpperCase()
+    .split("")
+    .map((ch) => PLATE_LOOKALIKES[ch] || ch)
+    .join("");
 }
 
 function tripKm(trip) {
