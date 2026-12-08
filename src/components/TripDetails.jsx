@@ -32,9 +32,12 @@ export default function TripDetails({
 
     if (!trip) return null;
 
-    const totalKm =
-        (Number(trip.endMileage) || 0) -
-        (Number(trip.startMileage) || 0);
+    const startKm = Number(trip.startMileage) || 0;
+    const endKm = Number(trip.endMileage) || 0;
+
+    // Пробіг рахуємо лише коли кінцевий пробіг є й не менший за стартовий
+    const hasKm = endKm > 0 && endKm >= startKm;
+    const totalKm = hasKm ? endKm - startKm : 0;
 
     const fuel = calculateFuel(trip);
 
@@ -128,12 +131,16 @@ export default function TripDetails({
                         title="Пробіг"
                         value={
                             trip.status === "completed"
-                                ? `${totalKm} км`
+                                ? hasKm
+                                    ? `${totalKm} км`
+                                    : "—"
                                 : `${trip.startMileage} км`
                         }
                         lines={[
                             trip.status === "completed"
-                                ? `${trip.startMileage} → ${trip.endMileage}`
+                                ? hasKm
+                                    ? `${trip.startMileage} → ${trip.endMileage}`
+                                    : "Кінцевий пробіг не вказано"
                                 : "Очікує завершення рейсу",
                         ]}
                     />
