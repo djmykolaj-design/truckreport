@@ -290,7 +290,13 @@ export default function Fleet() {
     }, [canManage]);
 
     function updateField(event) {
-        const { name, value } = event.target;
+        const { name, value: rawValue } = event.target;
+
+        // Номер і VIN завжди великими літерами, ще під час введення
+        const value =
+            name === "plate_number" || name === "vin"
+                ? rawValue.toUpperCase()
+                : rawValue;
 
         setForm((previous) => {
             const next = { ...previous, [name]: value };
