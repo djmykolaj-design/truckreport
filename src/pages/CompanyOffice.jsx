@@ -154,7 +154,7 @@ function FirmTab({ company, drivers, vehicles, canInvite, canLeave }) {
     window.location.reload();
   };
 
-    const logout = async () => {
+  const logout = async () => {
     await supabase.auth.signOut();
     navigate("/login");
   };
@@ -199,7 +199,7 @@ function FirmTab({ company, drivers, vehicles, canInvite, canLeave }) {
           Від'єднатися від фірми
         </button>
       )}
-            <button
+      <button
         type="button"
         onClick={logout}
         style={{ ...btn, display: "block", padding: "12px 16px", borderRadius: 12, marginTop: 10 }}
@@ -211,6 +211,7 @@ function FirmTab({ company, drivers, vehicles, canInvite, canLeave }) {
 }
 
 /* ───────────── Документи ───────────── */
+
 function FileViewer({ url, onClose }) {
   const [zoom, setZoom] = useState(false);
 
@@ -286,7 +287,7 @@ function FileViewer({ url, onClose }) {
           onClick={() => setZoom((z) => !z)}
           style={
             zoom
-                ? {
+              ? {
                   width: "220%",
                   maxWidth: "none",
                   height: "auto",
@@ -306,57 +307,122 @@ function FileViewer({ url, onClose }) {
   );
 }
 
+const MAX_DOC_FILES = 3;
+
+// Файли документа: новий список або старий одиночний файл
+function docPaths(doc) {
+  if (Array.isArray(doc.file_paths) && doc.file_paths.length > 0) {
+    return doc.file_paths;
+  }
+  return doc.file_path ? [doc.file_path] : [];
+}
+
+function FileChip({ path, index, canManage, busy, onView, onRemove }) {
+  const url = useCompanyFileUrl(path);
+  const isPdf = String(path).toLowerCase().endsWith(".pdf");
+  const label = isPdf ? "PDF" : `Фото ${index + 1}`;
+
+  return (
+    <span style={{ display: "inline-flex", gap: 4 }}>
+      {isPdf ? (
+        <a
+          href={url || undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ ...btn, textDecoration: "none", opacity: url ? 1 : 0.5 }}
+        >
+          {label}
+        </a>
+      ) : (
+        <button
+          type="button"
+          disabled={!url}
+          onClick={() => onView(url)}
+          style={{ ...btn, opacity: url ? 1 : 0.5 }}
+        >
+          {label}
+        </button>
+      )}
+
+      {canManage && !busy && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label="Прибрати файл"
+          style={btn}
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 function DocFile({ doc, canManage, companyId, onChanged }) {
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
-  const url = useCompanyFileUrl(doc.file_path);
-  const [viewing, setViewing] = useState(false);
-  const isPdf = String(doc.file_path || "").toLowerCase().endsWith(".pdf");
+  const [viewUrl, setViewUrl] = useState("");
 
+  const paths = docPaths(doc);
   const folder = doc.vehicle_id ? "vehicles" : doc.driver_id ? "drivers" : "firm";
 
-  const saveFilePath = async (path) => {
+  const savePaths = async (list) => {
     const { data, error } = await supabase
       .from("company_documents")
-      .update({ file_path: path })
+      .update({ file_paths: list, file_path: list[0] || null })
       .eq("id", doc.id)
       .select("id");
 
     return !error && Boolean(data?.length);
   };
 
-  const onFile = async (event) => {
-    const file = event.target.files?.[0];
+  const onFiles = async (event) => {
+    const picked = Array.from(event.target.files || []);
     event.target.value = "";
-    if (!file) return;
+    if (picked.length === 0) return;
+
+    const room = MAX_DOC_FILES - paths.length;
+    if (room <= 0) {
+      alert(`Можна додати не більше ${MAX_DOC_FILES} файлів.`);
+      return;
+    }
+
+    const chosen = picked.slice(0, room);
+    if (picked.length > room) {
+      alert(`Додано лише ${room}: у документі може бути до ${MAX_DOC_FILES} файлів.`);
+    }
 
     setBusy(true);
+    const uploaded = [];
 
     try {
-      const path = await uploadCompanyFile(companyId, folder, file);
+      for (const file of chosen) {
+        uploaded.push(await uploadCompanyFile(companyId, folder, file));
+      }
 
-      if (await saveFilePath(path)) {
-        await removeCompanyFile(doc.file_path);
+      if (await savePaths([...paths, ...uploaded])) {
         if (onChanged) await onChanged();
       } else {
-        await removeCompanyFile(path);
-        alert("Не вдалося зберегти файл. Спробуйте ще раз.");
+        await Promise.all(uploaded.map((p) => removeCompanyFile(p)));
+        alert("Не вдалося зберегти файли. Спробуйте ще раз.");
       }
     } catch (error) {
       console.error(error);
+      await Promise.all(uploaded.map((p) => removeCompanyFile(p)));
       alert(error.message || "Не вдалося завантажити файл");
     }
 
     setBusy(false);
   };
 
-  const onRemove = async () => {
-    if (!window.confirm("Прибрати файл документа?")) return;
+  const removeOne = async (index) => {
+    if (!window.confirm("Прибрати цей файл?")) return;
 
     setBusy(true);
+    const next = paths.filter((_, i) => i !== index);
 
-    if (await saveFilePath(null)) {
-      await removeCompanyFile(doc.file_path);
+    if (await savePaths(next)) {
+      await removeCompanyFile(paths[index]);
       if (onChanged) await onChanged();
     } else {
       alert("Не вдалося прибрати файл");
@@ -366,46 +432,29 @@ function DocFile({ doc, canManage, companyId, onChanged }) {
   };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      {doc.file_path &&
-        (isPdf ? (
-          <a
-            href={url || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ ...btn, textDecoration: "none", opacity: url ? 1 : 0.5 }}
-          >
-            Файл
-          </a>
-        ) : (
-          <button
-            type="button"
-            disabled={!url}
-            onClick={() => setViewing(true)}
-            style={{ ...btn, opacity: url ? 1 : 0.5 }}
-          >
-            Файл
-          </button>
-        ))}
-
-      {viewing && url && (
-        <FileViewer url={url} onClose={() => setViewing(false)} />
-      )}
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      {paths.map((path, index) => (
+        <FileChip
+          key={path}
+          path={path}
+          index={index}
+          canManage={canManage}
+          busy={busy}
+          onView={setViewUrl}
+          onRemove={() => removeOne(index)}
+        />
+      ))}
 
       {canManage && (
         <>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-            style={btn}
-          >
-            {busy ? "…" : doc.file_path ? "Замінити" : "Додати файл"}
-          </button>
-
-          {doc.file_path && !busy && (
-            <button type="button" onClick={onRemove} style={btn}>
-              ×
+          {paths.length < MAX_DOC_FILES && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => inputRef.current?.click()}
+              style={btn}
+            >
+              {busy ? "…" : paths.length > 0 ? "Додати ще" : "Додати файл"}
             </button>
           )}
 
@@ -413,11 +462,14 @@ function DocFile({ doc, canManage, companyId, onChanged }) {
             ref={inputRef}
             type="file"
             accept="image/*,application/pdf"
-            onChange={onFile}
+            multiple
+            onChange={onFiles}
             style={{ display: "none" }}
           />
         </>
       )}
+
+      {viewUrl && <FileViewer url={viewUrl} onClose={() => setViewUrl("")} />}
     </div>
   );
 }
@@ -426,7 +478,7 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ type: DOC_TYPES_COMPANY[0], target: "company", expires: "", note: "" });
-  const [newFile, setNewFile] = useState(null);
+  const [newFiles, setNewFiles] = useState([]);
   const [fileKey, setFileKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState({ q: "", target: "all", term: "all" });
@@ -482,7 +534,7 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
     return true;
   });
 
-   const add = async () => {
+  const add = async () => {
     if (!form.expires) {
       alert("Вкажіть дату закінчення");
       return;
@@ -511,32 +563,38 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
       return;
     }
 
-    if (newFile && created?.id) {
+    if (newFiles.length > 0 && created?.id) {
+      const uploaded = [];
+
       try {
         const folder = row.vehicle_id ? "vehicles" : row.driver_id ? "drivers" : "firm";
-        const path = await uploadCompanyFile(companyId, folder, newFile);
+
+        for (const file of newFiles) {
+          uploaded.push(await uploadCompanyFile(companyId, folder, file));
+        }
 
         const { data: updated, error: updateError } = await supabase
           .from("company_documents")
-          .update({ file_path: path })
+          .update({ file_paths: uploaded, file_path: uploaded[0] || null })
           .eq("id", created.id)
           .select("id");
 
         if (updateError || !updated?.length) {
-          await removeCompanyFile(path);
-          alert("Документ додано, але файл не збережено. Додайте його ще раз у списку нижче.");
+          await Promise.all(uploaded.map((p) => removeCompanyFile(p)));
+          alert("Документ додано, але файли не збережено. Додайте їх ще раз у списку нижче.");
         }
       } catch (uploadError) {
         console.error(uploadError);
+        await Promise.all(uploaded.map((p) => removeCompanyFile(p)));
         alert(
-          "Документ додано, але файл не завантажився: " +
+          "Документ додано, але файли не завантажились: " +
             (uploadError.message || "помилка")
         );
       }
     }
 
     setForm({ ...form, expires: "", note: "" });
-    setNewFile(null);
+    setNewFiles([]);
     setFileKey((k) => k + 1);
     setSaving(false);
     load();
@@ -563,7 +621,7 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
       alert("Не вдалося видалити: " + error.message);
       return;
     }
-    await removeCompanyFile(doc.file_path);
+    await Promise.all(docPaths(doc).map((p) => removeCompanyFile(p)));
     load();
   };
 
@@ -573,7 +631,7 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
         <div style={card}>
           <h2 style={{ fontSize: 17, margin: "0 0 10px" }}>Додати документ</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    <select
+            <select
               value={form.target}
               onChange={(e) => {
                 const target = e.target.value;
@@ -623,18 +681,23 @@ function DocsTab({ companyId, drivers, vehicles, canManage, canSeeDriverDocs }) 
                 ...btn,
                 display: "inline-flex",
                 alignItems: "center",
-                maxWidth: 220,
+                maxWidth: 240,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
               }}
             >
-              {newFile ? `Файл: ${newFile.name}` : "Прикріпити файл"}
+              {newFiles.length > 0
+                ? `Файлів: ${newFiles.length}`
+                : "Прикріпити файли (до 3)"}
               <input
                 key={fileKey}
                 type="file"
                 accept="image/*,application/pdf"
-                onChange={(e) => setNewFile(e.target.files?.[0] || null)}
+                multiple
+                onChange={(e) =>
+                  setNewFiles(Array.from(e.target.files || []).slice(0, MAX_DOC_FILES))
+                }
                 style={{ display: "none" }}
               />
             </label>
@@ -1146,6 +1209,310 @@ function FinanceTab({ trips, vehicles, services, drivers }) {
   );
 }
 
+/* ───────────── Пальне ───────────── */
+
+function tripFuelStat(trip) {
+  const km = tripKm(trip);
+  const hasEndFuel =
+    trip.endFuel !== "" && trip.endFuel !== undefined && trip.endFuel !== null;
+
+  if (trip.status === "active" || !(km > 0) || !hasEndFuel) return null;
+
+  const calc = calculateFuel(trip);
+  if (!(calc.engineFuel > 0)) return null;
+
+  return {
+    trip,
+    km,
+    fuel: calc.engineFuel,
+    avg: (calc.engineFuel / km) * 100,
+  };
+}
+
+function weightedAvg(list) {
+  const km = list.reduce((s, r) => s + r.km, 0);
+  const fuel = list.reduce((s, r) => s + r.fuel, 0);
+  return km > 0 ? (fuel / km) * 100 : null;
+}
+
+function statMonth(stat) {
+  return String(stat.trip.endDate || stat.trip.startDate || "").slice(0, 7);
+}
+
+function monthKeyOf(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function fmtAvg(value) {
+  return value === null || value === undefined ? "—" : `${value.toFixed(1)} л/100 км`;
+}
+
+function DeltaText({ value, base }) {
+  if (value === null || value === undefined || base === null || base === undefined) {
+    return null;
+  }
+
+  const diff = value - base;
+  const color =
+    diff > 0.3 ? "var(--danger)" : diff < -0.3 ? "var(--primary)" : "var(--text-secondary)";
+  const sign = diff > 0 ? "+" : "";
+
+  return (
+    <span style={{ color, fontWeight: 700 }}>
+      {sign}
+      {diff.toFixed(1)}
+    </span>
+  );
+}
+
+function FuelBars({ items, average }) {
+  const W = 600;
+  const H = 170;
+  const padB = 28;
+  const padT = 16;
+  const max = Math.max(...items.map((i) => i.avg), average || 0) * 1.15 || 1;
+  const bw = W / items.length;
+  const y = (v) => padT + (H - padT - padB) * (1 - v / max);
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ width: "100%", height: "auto" }}
+      role="img"
+      aria-label="Витрата пального по рейсах"
+    >
+      {average ? (
+        <line
+          x1="0"
+          x2={W}
+          y1={y(average)}
+          y2={y(average)}
+          stroke="var(--text-secondary)"
+          strokeDasharray="4 4"
+        />
+      ) : null}
+
+      {items.map((item, index) => {
+        const x = index * bw + bw * 0.18;
+        const w = bw * 0.64;
+        const top = y(item.avg);
+        const over = average && item.avg > average * 1.05;
+
+        return (
+          <g key={item.trip.id}>
+            <rect
+              x={x}
+              y={top}
+              width={w}
+              height={H - padB - top}
+              rx="4"
+              fill={over ? "var(--warning)" : "var(--primary)"}
+            />
+            <text
+              x={x + w / 2}
+              y={top - 4}
+              textAnchor="middle"
+              fontSize="11"
+              fill="var(--text)"
+            >
+              {item.avg.toFixed(1)}
+            </text>
+            <text
+              x={x + w / 2}
+              y={H - 10}
+              textAnchor="middle"
+              fontSize="11"
+              fill="var(--text-secondary)"
+            >
+              №{item.trip.tripNumber || "—"}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function FuelTab({ trips, vehicles }) {
+  const trucks = vehicles.filter((v) => v.vehicle_type !== "trailer");
+
+  const statsFor = (plate) =>
+    trips
+      .filter((t) => normPlate(t.truck) === normPlate(plate))
+      .map(tripFuelStat)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const da = String(a.trip.startDate || "");
+        const db = String(b.trip.startDate || "");
+        if (da !== db) return da.localeCompare(db);
+        return Number(a.trip.id) - Number(b.trip.id);
+      });
+
+  const firstWithData = trucks.find((v) => statsFor(v.plate_number).length > 0);
+  const [selected, setSelected] = useState("");
+
+  const plate = selected || firstWithData?.plate_number || trucks[0]?.plate_number || "";
+  const stats = plate ? statsFor(plate) : [];
+
+  const last = stats[stats.length - 1] || null;
+  const prev = stats[stats.length - 2] || null;
+  const overall = weightedAvg(stats);
+
+  const now = new Date();
+  const thisMonth = monthKeyOf(now);
+  const prevMonth = monthKeyOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+
+  const thisMonthAvg = weightedAvg(stats.filter((s) => statMonth(s) === thisMonth));
+  const prevMonthAvg = weightedAvg(stats.filter((s) => statMonth(s) === prevMonth));
+
+  const chartItems = stats.slice(-12);
+
+  const tile = (title, value, extra) => (
+    <div style={{ ...card, marginBottom: 0 }}>
+      <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{title}</div>
+      <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4 }}>{value}</div>
+      {extra ? <div style={{ fontSize: 12, marginTop: 4 }}>{extra}</div> : null}
+    </div>
+  );
+
+  if (trucks.length === 0) {
+    return (
+      <p style={{ color: "var(--text-secondary)" }}>
+        У автопарку ще немає тягачів чи легкових машин.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <label style={{ display: "block", maxWidth: 360, marginBottom: 14 }}>
+        <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
+          Машина
+        </div>
+        <select
+          value={plate}
+          onChange={(e) => setSelected(e.target.value)}
+          style={{ ...inputStyle, width: "100%" }}
+        >
+          {trucks.map((v) => (
+            <option key={v.id} value={v.plate_number}>
+              {[v.name, v.plate_number].filter(Boolean).join(" — ")}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {stats.length === 0 ? (
+        <div style={card}>
+          <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+            Для цієї машини ще немає даних. Потрібні завершені рейси з кінцевим пробігом
+            і залишком пального.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
+            {tile(
+              last ? `Останній рейс (№ ${last.trip.tripNumber || "—"})` : "Останній рейс",
+              fmtAvg(last?.avg),
+              prev ? (
+                <>
+                  проти попереднього: <DeltaText value={last.avg} base={prev.avg} />
+                </>
+              ) : (
+                "попереднього рейсу ще немає"
+              )
+            )}
+            {tile(
+              prev ? `Попередній рейс (№ ${prev.trip.tripNumber || "—"})` : "Попередній рейс",
+              fmtAvg(prev?.avg)
+            )}
+            {tile(
+              "Цей місяць",
+              fmtAvg(thisMonthAvg),
+              thisMonthAvg !== null && overall !== null ? (
+                <>
+                  проти середнього: <DeltaText value={thisMonthAvg} base={overall} />
+                </>
+              ) : null
+            )}
+            {tile(
+              "Минулий місяць",
+              fmtAvg(prevMonthAvg),
+              prevMonthAvg !== null && overall !== null ? (
+                <>
+                  проти середнього: <DeltaText value={prevMonthAvg} base={overall} />
+                </>
+              ) : null
+            )}
+            {tile("Середнє за весь час", fmtAvg(overall), `рейсів: ${stats.length}`)}
+          </div>
+
+          <div style={card}>
+            <h2 style={{ fontSize: 17, margin: "0 0 8px" }}>
+              Витрата по останніх рейсах
+            </h2>
+            <FuelBars items={chartItems} average={overall} />
+            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 6 }}>
+              Пунктир: середнє за весь час. Жовті стовпчики: витрата більша за середню
+              більш ніж на 5%. Показано л/100 км.
+            </div>
+          </div>
+
+          <div style={card}>
+            <h2 style={{ fontSize: 17, margin: "0 0 4px" }}>Рейси</h2>
+            {[...stats].reverse().map((item) => (
+              <div
+                key={item.trip.id}
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "10px 0",
+                  borderTop: "1px solid var(--border)",
+                  fontSize: 13,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    № {item.trip.tripNumber || "—"} • {item.trip.fromCity || "?"} →{" "}
+                    {item.trip.toCity || "?"}
+                  </div>
+                  <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>
+                    {item.trip.driver || "—"} • {item.trip.startDate || ""} •{" "}
+                    {item.km.toLocaleString("uk-UA")} км • {Math.round(item.fuel)} л
+                  </div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontWeight: 800 }}>{fmtAvg(item.avg)}</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
+                    до середнього: <DeltaText value={item.avg} base={overall} />
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
+              Рахується витрата двигуна: паливо основного рефа не входить. Зелене число
+              означає економію, червоне означає перевитрату відносно середнього.
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 /* ───────────── Сторінка ───────────── */
 
 export default function CompanyOffice() {
@@ -1214,6 +1581,7 @@ export default function CompanyOffice() {
   const tabs = [["firm", "Фірма"]];
   if (roleCan(me, "documents.view")) tabs.push(["docs", "Документи"]);
   if (roleCan(me, "finance.view")) tabs.push(["finance", "Фінанси"]);
+  if (roleCan(me, "finance.view")) tabs.push(["fuel", "Пальне"]);
 
   return (
     <div style={{ color: "var(--text)", maxWidth: 900 }}>
@@ -1264,6 +1632,9 @@ export default function CompanyOffice() {
           services={data.services}
           drivers={data.drivers}
         />
+      )}
+      {tab === "fuel" && (
+        <FuelTab trips={data.trips} vehicles={data.vehicles} />
       )}
     </div>
   );
