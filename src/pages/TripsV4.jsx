@@ -542,6 +542,9 @@ export default function TripsV4() {
           <button onClick={() => setShowTrash(true)} style={trashButton}>
             Кошик
           </button>
+          <button onClick={() => navigate("/analytics")} style={trashButton}>
+            {limited ? "Аналітика пального (Pro)" : "Аналітика пального"}
+          </button>
         </div>
 
         <div style={{ marginTop: "16px" }}>
@@ -581,9 +584,12 @@ export default function TripsV4() {
               setShowForm(false);
               setShowTrash((v) => !v);
             }}
-            style={trashButton}
+           style={trashButton}
           >
             Кошик
+          </button>
+          <button onClick={() => navigate("/analytics")} style={trashButton}>
+            {limited ? "Аналітика пального (Pro)" : "Аналітика пального"}
           </button>
         </div>
 

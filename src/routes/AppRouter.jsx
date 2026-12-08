@@ -29,6 +29,7 @@ import Legal from "../pages/Legal";
 import Pricing from "../pages/Pricing";
 import Landing from "../pages/Landing";
 import AdminRequests from "../pages/AdminRequests";
+import FuelAnalytics from "../pages/FuelAnalytics";
 
 export default function AppRouter() {
   return (
@@ -68,6 +69,17 @@ export default function AppRouter() {
               <AuthGuard>
                 <RequireRole perm="trips.own">
                   <Schengen />
+                </RequireRole>
+              </AuthGuard>
+            }
+          />
+
+           <Route
+            path="/analytics"
+            element={
+              <AuthGuard>
+                <RequireRole perm="trips.own">
+                  <FuelAnalytics />
                 </RequireRole>
               </AuthGuard>
             }
