@@ -86,6 +86,16 @@ function planStatus(user) {
     : `${label}, строк закінчився ${formatDay(user.plan_until)}`;
 }
 
+function isActivePlan(user) {
+  if (!user?.plan_until) return true;
+  return new Date(user.plan_until) > new Date();
+}
+
+function daysLeft(value) {
+  if (!value) return null;
+  return Math.ceil((new Date(value).getTime() - Date.now()) / 86400000);
+}
+
 function parseLimit(value) {
   const n = Number(String(value ?? "").trim());
   return Number.isInteger(n) && n >= 1 && n <= 10000 ? n : null;
@@ -94,6 +104,8 @@ function parseLimit(value) {
 export default function AdminRequests() {
   const [owner, setOwner] = useState(null);
   const [rows, setRows] = useState([]);
+  const [paid, setPaid] = useState([]);
+  const [paidError, setPaidError] = useState("");
   const [copied, setCopied] = useState("");
 
   const [email, setEmail] = useState("");
@@ -104,11 +116,31 @@ export default function AdminRequests() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  async function loadPaid() {
+    const { data, error: rpcError } = await supabase.rpc("admin_list_paid_users");
+
+    if (rpcError) {
+      console.error(rpcError);
+      setPaidError(
+        "Не вдалося завантажити список платних користувачів. Перевірте, що SQL-функцію admin_list_paid_users створено."
+      );
+      setPaid([]);
+      return;
+    }
+
+    setPaidError("");
+    setPaid(data || []);
+  }
+
   useEffect(() => {
     async function init() {
       const ok = await isOwner();
       setOwner(ok);
-      if (ok) setRows(await loadPlanRequests());
+
+      if (ok) {
+        setRows(await loadPlanRequests());
+        await loadPaid();
+      }
     }
 
     init();
@@ -269,6 +301,7 @@ export default function AdminRequests() {
     }
 
     await searchUser(found.email);
+    await loadPaid();
     setMessage("Тариф змінено.");
   }
 
@@ -288,12 +321,33 @@ export default function AdminRequests() {
     .filter((r) => r.plan === "business")
     .reduce((sum, r) => sum + (r.vehicles || 0), 0);
 
+  const activePaid = paid.filter(isActivePlan);
+  const activePro = activePaid.filter((u) => u.plan === "pro").length;
+  const activeBusiness = activePaid.filter((u) => u.plan === "business").length;
+  const paidVehicles = activePaid
+    .filter((u) => u.plan === "business")
+    .reduce((sum, u) => sum + (u.vehicle_count || 0), 0);
+
+  // Заявки, які ще чекають: прибираємо ті, де платний тариф уже діє
+  const activePlanByEmail = new Map(
+    activePaid
+      .filter((u) => u.email)
+      .map((u) => [String(u.email).toLowerCase(), u.plan])
+  );
+
+  const pendingRows = rows.filter((r) => {
+    const current = activePlanByEmail.get(String(r.email || "").toLowerCase());
+    if (!current) return true;
+    return !(current === r.plan || current === "business");
+  });
+
+
   return (
     <div style={{ color: "var(--text)", maxWidth: 900 }}>
       <h1 style={{ margin: "0 0 4px", fontSize: 30, fontWeight: 600 }}>Заявки</h1>
       <p style={{ color: "var(--text-secondary)", margin: "0 0 18px" }}>
-        Хто залишив заявку на платний план. Заявок: {rows.length}
-        {businessVehicles > 0 ? ` • машин у Business: ${businessVehicles}` : ""}
+        Платні тарифи і заявки на них. Заявок: {pendingRows.length}
+        {businessVehicles > 0 ? ` • машин у заявках Business: ${businessVehicles}` : ""}
       </p>
 
       <section style={{ ...panel, marginBottom: 24 }}>
@@ -460,13 +514,127 @@ export default function AdminRequests() {
         )}
       </section>
 
-      <h2 style={{ margin: "0 0 12px", fontSize: 20 }}>Заявки на платні плани</h2>
+      <h2 style={{ margin: "0 0 4px", fontSize: 20 }}>Платні користувачі</h2>
+      <p style={{ color: "var(--text-secondary)", margin: "0 0 12px", fontSize: 14 }}>
+        Активних: Pro {activePro} • Business {activeBusiness}
+        {paidVehicles > 0 ? ` • машин у Business: ${paidVehicles}` : ""}
+      </p>
 
-      {rows.length === 0 && (
-        <p style={{ color: "var(--text-secondary)" }}>Заявок поки немає.</p>
+      {paidError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 12,
+            padding: 10,
+            borderRadius: 9,
+            background: "#451a1a",
+            color: "#fecaca",
+            fontSize: 14,
+          }}
+        >
+          {paidError}
+        </div>
       )}
 
-      {rows.map((row) => (
+      {!paidError && paid.length === 0 && (
+        <p style={{ color: "var(--text-secondary)" }}>
+          Платних користувачів поки немає.
+        </p>
+      )}
+
+      {paid.map((user) => {
+        const active = isActivePlan(user);
+        const left = daysLeft(user.plan_until);
+
+        return (
+          <div
+            key={user.user_id}
+            style={{ ...panel, opacity: active ? 1 : 0.7 }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <div style={{ fontWeight: 600, fontSize: 16 }}>
+                {user.full_name || "Без імені"}
+              </div>
+              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                з {formatDay(user.created_at)}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: 6,
+                color: active ? "var(--primary)" : "var(--danger)",
+                fontWeight: 600,
+              }}
+            >
+              {PLAN_LABELS[user.plan] || user.plan}
+              {" • "}
+              {!user.plan_until
+                ? "без строку"
+                : active
+                  ? `діє до ${formatDay(user.plan_until)} (ще ${left} дн.)`
+                  : `строк закінчився ${formatDay(user.plan_until)}`}
+            </div>
+
+            {user.plan === "business" && (
+              <div style={{ marginTop: 4, color: "var(--text)", fontSize: 14 }}>
+                Фірма: <b>{user.company_name || "— (фірму ще не створено)"}</b>
+                {user.company_name
+                  ? ` • машин: ${user.vehicle_count ?? 0}`
+                  : ""}
+              </div>
+            )}
+
+            {user.email && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 8,
+                  marginTop: 10,
+                }}
+              >
+                <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>
+                  {user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyEmail(user.email)}
+                  style={smallBtn}
+                >
+                  {copied === user.email ? "Скопійовано" : "Копіювати"}
+                </button>
+                <a href={`mailto:${user.email}`} style={smallBtn}>
+                  Написати
+                </a>
+                <button
+                  type="button"
+                  onClick={() => fromRequest(user.email)}
+                  style={primaryBtn}
+                >
+                  Продовжити
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <h2 style={{ margin: "24px 0 12px", fontSize: 20 }}>Заявки на платні плани</h2>
+
+      {pendingRows.length === 0 && (
+        <p style={{ color: "var(--text-secondary)" }}>Нових заявок немає.</p>
+      )}
+
+      {pendingRows.map((row) => (
         <div key={row.id} style={panel}>
           <div
             style={{
